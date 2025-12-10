@@ -1,7 +1,9 @@
 #include <iostream>
 #include <tuple>
 #include <pqxx/pqxx>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <exception>
 #include <string.h>
 #include <thread>
@@ -9,7 +11,6 @@
 #include "../Common/database.h"
 #include "indexator.h"
 
-#include <thread>
 #include <mutex>
 #include <condition_variable>
 #include <functional>
@@ -20,6 +21,7 @@ class safe_queue {
 	std::queue<std::function<void()>> tasks;	//очередь для хранения задач
 	std::mutex mutex;							//для реализации блокировки
 	std::condition_variable cv;					//для уведомлений
+	bool work_done = false;
 public:
 	int getTaskSize() {
 		return tasks.size();
@@ -34,44 +36,57 @@ public:
 	//При этом захватывает мьютекс, а после окончания операции нотифицируется условная переменная.
 	void push(std::function<void()> task) {
 		std::unique_lock<std::mutex> lock(mutex);
-		tasks.push(task);
-		cv.notify_one();
+        tasks.push(task);
+        lock.unlock(); // Unlock before notifying to avoid contention
+        cv.notify_one();
 	}
 	//Метод pop находится в ожидании, пока не придут уведомление на условную переменную.
 	//При нотификации условной переменной данные считываются из очереди.
 	std::function<void()> pop() {
 		std::unique_lock<std::mutex> lock(mutex);
-		cv.wait(lock, [this] { return !tasks.empty(); });
-		auto task = tasks.front();
-		tasks.pop();
-		return task;
+        cv.wait(lock, [this] { return !tasks.empty() || work_done; });
+
+        // If queue is empty and shutdown was signaled, return an empty task
+        if (tasks.empty() && work_done) {
+            return {}; 
+        }
+
+        // Otherwise, return the task
+        auto task = tasks.front();
+        tasks.pop();
+        return task;
 	}
+	void shutdown() {
+        std::unique_lock<std::mutex> lock(mutex);
+        work_done = true;
+        lock.unlock();
+        cv.notify_all(); // Wake up ALL waiting threads so they can check 'work_done'
+    }
 };
 
 class thread_pool {
 	safe_queue task_queue;
 	std::vector<std::thread> threads;
-	bool stop;
 public:
-	thread_pool(size_t num_threads) : stop(false) {
+	thread_pool(size_t num_threads) {
 		for (size_t i = 0; i < num_threads; ++i) {
 			threads.emplace_back([this]() {
-				while (task_queue.getTaskSize() > 0) {
-					auto task = task_queue.pop();
-					task();
+				while (true) {
+					auto task = task_queue.pop(); 
+					if (task) task();
+					else break; 
 				}
-				});
+			});
 		}
-		/*for (size_t i = 0; i < num_threads; ++i) {
-			threads.emplace_back(std::thread(&thread_pool::work));
-		}*/
 	}
 	~thread_pool() {
+		task_queue.shutdown();
+
 		for (auto& thread : threads) {
-			if (thread.joinable()) { thread.join(); }
+			if (thread.joinable()) thread.join(); 
 		}
-		stop = true;
 	}
+
 	//Метод submit помещает в очередь очередную задачу.
 	//В качестве принимаемого аргумента метод может принимать или объект шаблона std::function, или объект шаблона package_task.
 	template <typename Func, typename... Args>
@@ -84,13 +99,14 @@ public:
 	void work() {
 		while (task_queue.getTaskSize() > 0) {
 			auto task = task_queue.pop();
-			task();
+			if (task) task();
+			else break; 
 		}
 	}
 };
 
 // Создадим функцию для рекурсивного вызова
-void recursiveMultiTreadIndexator(database& DB, int Depth, std::set<std::string> inLinkSet) {
+static void recursiveMultiTreadIndexator(database& DB, int Depth, std::set<std::string> inLinkSet) {
 	if (0 == Depth) return;
 	// Определим количество логических процессоров
 	int threads_num = std::thread::hardware_concurrency();
@@ -158,15 +174,20 @@ int FinderPort;
 
 int main()
 {
+	#ifdef _WIN32
 	SetConsoleCP(65001);
 	SetConsoleOutputCP(65001); //UTF-8
-	
+    #endif
+
+
 	// Прочитаем конфигурацию в файле configuration.ini
 	try {
-		std::string filePath = "C:\\_Pavlov\\C++Project\\Netology\\Netology_Diplom\\Common\\config.ini"; // определим путь к исполняемому файлу
+		std::string filePath = "config.ini"; // important for docker
+		// std::string filePath = "C:\\_Pavlov\\C++Project\\Netology\\Netology_Diplom\\Common\\config.ini"; // определим путь к исполняемому файлу
 		std::cout << filePath << std::endl;
 
-		ParcerINI parser = ParcerINI::ParcerINI(filePath);
+		ParcerINI parser = ParcerINI(filePath);
+		// ParcerINI parser = ParcerINI::ParcerINI(filePath);
 
 		DBHost = parser.get_value<std::string>("DataBase.Host");
 		DBName = parser.get_value<std::string>("DataBase.Name");
@@ -211,7 +232,7 @@ int main()
 	}
 
 	// Индексирование первой страницы 
-	std::set<std::string> inLinkSet = indexator(DB, SpiderStarPageURL); 
+	std::set<std::string> inLinkSet = indexator(DB, SpiderStarPageURL);
 	SpiderDepth--;
 
 	recursiveMultiTreadIndexator(DB, SpiderDepth, inLinkSet);

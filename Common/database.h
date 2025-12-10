@@ -2,7 +2,9 @@
 
 #include <mutex>
 #include <pqxx/pqxx>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <set>
 
 class database {

@@ -1,5 +1,5 @@
 #include "INIparser.h"
-#include <String>
+#include <string>
 
 std::string ParcerINI::section_finder(std::string str_for_find) {
 	int b_pos{ 0 }, e_pos{ 0 };

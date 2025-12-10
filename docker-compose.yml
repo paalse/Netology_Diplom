@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:14
+    container_name: search_engine_db
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: admin
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+
+  # The Spider (Crawler) Service
+  spider:
+    build: .
+    container_name: search_engine_spider
+    depends_on:
+      - db
+    # We override the entrypoint to wait for DB, then run Spider
+    # We copy config.ini to the build directory where the executable expects it
+    command: sh -c "cp /app/Common/config.ini /app/Spider/build/ && cd /app/Spider/build && ./Spider"
+    volumes:
+      - ./Common/config.ini:/app/Common/config.ini
+
+  # The Finder (Search Engine) Service
+  finder:
+    build: .
+    container_name: search_engine_finder
+    depends_on:
+      - db
+    ports:
+      - "8090:8080"
+    command: sh -c "cp /app/Common/config.ini /app/Finder/build/ && cd /app/Finder/build && ./Finder"
+    volumes:
+      - ./Common/config.ini:/app/Common/config.ini
+
+volumes:
+  db_data:

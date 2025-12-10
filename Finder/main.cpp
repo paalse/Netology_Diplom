@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <thread>
 
 #include "../Common/INIparser.h"
 #include "../Common/database.h"
@@ -462,14 +463,17 @@ int FinderPort;
 
 int main(int argc, char* argv[]) {
 	// setlocale(LC_ALL, "Russian");
-	SetConsoleCP(65001);
-	SetConsoleOutputCP(65001);  // UTF-8
+	#ifdef _WIN32
+    SetConsoleCP(65001);
+    SetConsoleOutputCP(65001);  // UTF-8
+    #endif
 
 	// Прочитаем конфигурацию в файле configuration.ini
 	try {
-		std::string filePath =
-			"C:\\_Pavlov\\C++Project\\Netology\\Netology_Diplom"
-			"\\Common\\config.ini";  // путь к файлу с настройками
+		std::string filePath = "config.ini"; // important for docker
+		// std::string filePath =
+		// 	"C:\\_Pavlov\\C++Project\\Netology\\Netology_Diplom"
+		// 	"\\Common\\config.ini";  // путь к файлу с настройками
 		// файлу
 		std::cout << filePath;
 		ParcerINI parser = ParcerINI(filePath);

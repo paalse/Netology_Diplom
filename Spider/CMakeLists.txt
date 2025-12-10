@@ -1,57 +1,59 @@
-cmake_minimum_required(VERSION 3.30)
+cmake_minimum_required(VERSION 3.10)
 project(Spider)
-set(PostgreSQL_ADDITIONAL_VERSIONS "14")
-# Устанавливаем опцию компилятора для работы с UTF-8
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /utf-8")
 
-# Установка пути к Boost
-set(BOOST_ROOT "C:/LibraryC++/boost_1_89_0") # Путь к папке, в которой установлен Boost
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Установка пути к Gumbo
-set(GUMBO_INCLUDE_DIR "C:/_Pavlov/C++Project/Netology/vcpkg/installed/x64-windows/include") # Путь к заголовочным файлам Gumbo
-set(GUMBO_LIB_DIR "C:/_Pavlov/C++Project/Netology/vcpkg/installed/x64-windows/lib")         # Путь к библиотекам Gumbo
+# --- Dependencies ---
+# 1. Boost (Locale, System, Thread are required for networking/parsing)
+find_package(Boost REQUIRED COMPONENTS locale system thread)
 
-# Пути к файлам общим файлам для проектов Spider и Finder
-set(COMMON_SOURCE_DIR "${CMAKE_SOURCE_DIR}/../Common")
-
-# Добавление общих файлов  Spyder и Finder
-set(COMMON_FILES
-    ${COMMON_SOURCE_DIR}/database.h
-    ${COMMON_SOURCE_DIR}/database.cpp
-    ${COMMON_SOURCE_DIR}/INIparser.h
-    ${COMMON_SOURCE_DIR}/INIparser.cpp
-)
-
-set(PROJECT_SOURCES
-        HTTPclient.h
-        HTTPclient.cpp
-        HTMLparser.h
-        HTMLparser.cpp
-        indexator.h
-        indexator.cpp
-        main.cpp
-)
-
-#find_package(Boost 1.89.0 COMPONENTS locale REQUIRED)
-find_package(Boost COMPONENTS locale REQUIRED)
-if(Boost_FOUND)
-  include_directories(${Boost_INCLUDE_DIRS})
-endif()
-
+# 2. OpenSSL (Required for HTTPS support in HTTPClient)
 find_package(OpenSSL REQUIRED)
 
-add_executable(Spider ${PROJECT_SOURCES} ${COMMON_FILES})
+# 3. Threads (Standard Pthreads)
+find_package(Threads REQUIRED)
 
-# Включение директорий 
-include_directories(${Boost_INCLUDE_DIRS} ${OPENSSL_INCLUDE_DIR})
+# 4. libpqxx (PostgreSQL client) and Gumbo (HTML parser)
+# We use PkgConfig to find these installed via apt-get
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PQXX REQUIRED libpqxx)
+pkg_check_modules(GUMBO REQUIRED gumbo)
 
-# Связывание библиотек с проектом
-target_link_libraries(Spider ${Boost_LIBRARIES} ${OPENSSL_LIBRARIES})
+# --- Sources ---
+# Define the path to Common files relative to this directory
+set(COMMON_DIR "${CMAKE_SOURCE_DIR}/../Common")
 
-# Включение директорий Gumbo
-include_directories(${GUMBO_INCLUDE_DIR})
-target_link_libraries(Spider "${GUMBO_LIB_DIR}/gumbo.lib")
+# Add executable with all source files
+add_executable(Spider
+    main.cpp
+    HTTPclient.cpp
+    HTTPclient.h
+    HTMLparser.cpp
+    HTMLparser.h
+    indexator.cpp
+    indexator.h
+    ${COMMON_DIR}/database.cpp
+    ${COMMON_DIR}/database.h
+    ${COMMON_DIR}/INIparser.cpp
+    ${COMMON_DIR}/INIparser.h
+)
 
-add_subdirectory("C:/LibraryC++/libpqxx_7_10_2" libpqxx-build)
-target_compile_features(Spider PRIVATE cxx_std_17) # Включение C++17
-target_link_libraries(Spider pqxx)
+# --- Include Directories ---
+target_include_directories(Spider PRIVATE
+    ${COMMON_DIR}
+    ${Boost_INCLUDE_DIRS}
+    ${OPENSSL_INCLUDE_DIR}
+    ${PQXX_INCLUDE_DIRS}
+    ${GUMBO_INCLUDE_DIRS}
+)
+
+# --- Linking ---
+target_link_libraries(Spider
+    ${Boost_LIBRARIES}
+    OpenSSL::SSL
+    OpenSSL::Crypto
+    ${PQXX_LIBRARIES}
+    ${GUMBO_LIBRARIES}
+    Threads::Threads
+)

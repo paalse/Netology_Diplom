@@ -1,43 +1,39 @@
-cmake_minimum_required(VERSION 3.30)
+cmake_minimum_required(VERSION 3.10)
 project(Finder)
-set(PostgreSQL_ADDITIONAL_VERSIONS "14")
 
-# Путь к библиотекам Boost
-set(Boost_INCLUDE_DIRS "C:/LibraryC++/boost_1_89_0/")  
- 
-# Пути к файлам общим файлам для проектов Spider и Finder
-set(COMMON_SOURCE_DIR "${CMAKE_SOURCE_DIR}/../Common")
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Добавление общих файлов  Spyder и Finder
-set(COMMON_FILES
-    ${COMMON_SOURCE_DIR}/database.h
-    ${COMMON_SOURCE_DIR}/database.cpp
-    ${COMMON_SOURCE_DIR}/INIparser.h
-    ${COMMON_SOURCE_DIR}/INIparser.cpp
-)
+# --- Dependencies ---
+find_package(Boost REQUIRED COMPONENTS locale system thread)
+find_package(Threads REQUIRED)
 
-set(PROJECT_SOURCES
-    finder.h
-    finder.cpp
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PQXX REQUIRED libpqxx)
+
+# --- Sources ---
+set(COMMON_DIR "${CMAKE_SOURCE_DIR}/../Common")
+
+add_executable(Finder
     main.cpp
+    finder.cpp
+    finder.h
+    ${COMMON_DIR}/database.cpp
+    ${COMMON_DIR}/database.h
+    ${COMMON_DIR}/INIparser.cpp
+    ${COMMON_DIR}/INIparser.h
 )
 
-#find_package(Boost 1.89.0 COMPONENTS locale REQUIRED)
-find_package(Boost COMPONENTS locale REQUIRED)
-if(Boost_FOUND)
-  include_directories(${Boost_INCLUDE_DIRS})
-endif()
+# --- Include Directories ---
+target_include_directories(Finder PRIVATE
+    ${COMMON_DIR}
+    ${Boost_INCLUDE_DIRS}
+    ${PQXX_INCLUDE_DIRS}
+)
 
-
-add_executable(Finder ${PROJECT_SOURCES} ${COMMON_FILES})
-
-# Включение директорий Boost
-include_directories(${Boost_INCLUDE_DIRS})
-
-# Связывание библиотеки Boost с проектом
-target_link_libraries(Finder ${Boost_LIBRARIES})
-
-
-add_subdirectory("C:/LibraryC++/libpqxx_7_10_2" libpqxx-build)
-target_compile_features(Finder PRIVATE cxx_std_17) # Включим C++17
-target_link_libraries(Finder pqxx)
+# --- Linking ---
+target_link_libraries(Finder
+    ${Boost_LIBRARIES}
+    ${PQXX_LIBRARIES}
+    Threads::Threads
+)
